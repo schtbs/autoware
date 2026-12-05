@@ -58,10 +58,12 @@ hf download AutowareFoundation/lidar_centerpoint --revision v4.1 --local-dir "$(
 
 ## 4. Map
 
-The KIT campus map (`campus_ost`) is not in git. Copy the folder with `lanelet2_map.osm`, `map_projector_info.yaml` and `pointcloud_map.pcd` to `../autoware_data/maps/autoware_maps/campus_ost`, e.g. from the toaster:
+The KIT campus map is private and not part of this (public) repo. Clone it into `maps/` in the repo root; update with `git -C maps pull`, change it there on a branch with a PR:
 ```bash
-mkdir -p "$(dirname "$PWD")/autoware_data/maps/autoware_maps" && scp -r <user>@<toaster>:/mnt/data/autoware/autoware_data/maps/autoware_maps/campus_ost "$(dirname "$PWD")/autoware_data/maps/autoware_maps/"
+git clone git@github.com:schtbs/autoware_maps.git maps
 ```
+In the container it is `map_path:=/home/aw/autoware/maps/campus_ost`.
+
 The demo step above puts the sample maps in `../autoware_data/maps/` (`sample-map-planning`, `sample-map-rosbag`).
 
 ## 5. Build the Docker image
@@ -154,11 +156,11 @@ MRM stack: a fake nominal system drives the car along `path_file`, Autoware and 
 
 Without the MicroAutoBox:
 ```bash
-ros2 launch autoware_launch mrm_planning_simulator.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit path_file:=$(ros2 pkg prefix mrm_sim_tools)/share/mrm_sim_tools/config/paths/campus_ost_lanelet_1903750.yaml
+ros2 launch autoware_launch mrm_planning_simulator.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit path_file:=$(ros2 pkg prefix mrm_sim_tools)/share/mrm_sim_tools/config/paths/campus_ost_lanelet_1903750.yaml
 ```
 With the MicroAutoBox (bench test: trajectory 44444, status 44445 and trigger 44455 go to 10.0.10.20 exactly as on the car; **only with the car parked and the MABX not engaged**, the trajectory follows the simulated car):
 ```bash
-ros2 launch autoware_launch mrm_planning_simulator.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit path_file:=$(ros2 pkg prefix mrm_sim_tools)/share/mrm_sim_tools/config/paths/campus_ost_lanelet_1903750.yaml autobox_ip:=10.0.10.20
+ros2 launch autoware_launch mrm_planning_simulator.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit path_file:=$(ros2 pkg prefix mrm_sim_tools)/share/mrm_sim_tools/config/paths/campus_ost_lanelet_1903750.yaml autobox_ip:=10.0.10.20
 ```
 The same as a catmux layout, without / with the MicroAutoBox:
 ```bash
@@ -170,7 +172,7 @@ catmux_create_session -L default config/catmux/sim_mrm.yaml --overwrite mabx=tru
 
 Standard stack: set the initial pose and the goal in RViz, then engage:
 ```bash
-ros2 launch autoware_launch planning_simulator.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5
+ros2 launch autoware_launch planning_simulator.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5
 ```
 ```bash
 catmux_create_session -L default config/catmux/sim_standard.yaml
@@ -189,14 +191,14 @@ scripts/run_mrm_scenarios.sh
 
 MRM stack (hot standby, sends `/mrm/trajectory` and the MRM trigger):
 ```bash
-ros2 launch autoware_launch mrm.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
+ros2 launch autoware_launch mrm.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
 ```
 ```bash
 catmux_create_session -L default config/catmux/car_mrm.yaml
 ```
 Standard stack (drives the car, sends `/planning/trajectory`):
 ```bash
-ros2 launch autoware_launch autoware.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
+ros2 launch autoware_launch autoware.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
 ```
 ```bash
 catmux_create_session -L default config/catmux/car_standard.yaml
@@ -204,7 +206,7 @@ catmux_create_session -L default config/catmux/car_standard.yaml
 
 **Dry run** (nothing reaches the MicroAutoBox, all UDP goes to localhost):
 ```bash
-ros2 launch autoware_launch mrm.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion autobox_ip:=127.0.0.1
+ros2 launch autoware_launch mrm.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion autobox_ip:=127.0.0.1
 ```
 ```bash
 catmux_create_session -L default config/catmux/car_mrm.yaml --overwrite autobox_ip=127.0.0.1
