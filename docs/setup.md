@@ -9,6 +9,7 @@ Unless a step says otherwise, **all commands run from the root of this repo** (t
 <parent>/
   autoware/          this repo (meta repo), src/ holds the cloned Autoware repos
   autoware_data/     ML models, demo data, maps (outside git)
+  bags/              trip recordings of the car (outside git, created by scripts/aw; AUTOWARE_BAGS overrides)
 ```
 
 Examples: `~/work/` on the desktop, `/mnt/data/autoware/` on the toaster. The Docker run command finds `autoware_data` next to the repo (`$(dirname "$PWD")/autoware_data`). To use another folder, set `AUTOWARE_DATA=/some/path`.
@@ -85,8 +86,11 @@ docker run -d --rm --name aw-car --net host --privileged --gpus all --runtime=nv
   -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -e QT_X11_NO_MITSHM=1 -e ROS_LOG_DIR=/home/aw/autoware/log/ros \
   -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
   -v "${AUTOWARE_DATA:-$(dirname "$PWD")/autoware_data}":/home/aw/autoware_data \
+  -v "${AUTOWARE_BAGS:-$(dirname "$PWD")/bags}":/home/aw/autoware_bags -v /etc/localtime:/etc/localtime:ro \
   -v "$PWD":/home/aw/autoware -w /home/aw/autoware autoware-custom:latest sleep infinity
 ```
+Create the bag folder before (`mkdir -p ../bags`), otherwise Docker creates it as root and the recorder cannot write.
+
 **Simulation** (any PC, also the toaster): domain 98, so it never meets the nominal system (0) or the car's stack (101):
 ```bash
 docker run -d --rm --name aw-sim --net host --privileged --gpus all --runtime=nvidia \
@@ -103,9 +107,9 @@ docker exec -it -u aw aw-car tmux new -A -s aw
 ```
 In tmux: `Ctrl-b c` new window, `Ctrl-b 1`..`9` or a mouse click switches, `Ctrl-b "` / `Ctrl-b %` splits, `Ctrl-b d` detaches (everything keeps running). The status bar shows the `ROS_DOMAIN_ID`.
 
-**Stop** the container (all stacks in it stop):
+**Stop** the container (all stacks in it stop). `scripts/aw stop car` closes a running trip recording first; with plain `docker stop`, stop the recorder before (Ctrl-C in its pane), otherwise its last bag file has to be repaired:
 ```bash
-docker stop aw-car
+scripts/aw stop car
 ```
 Stop every Autoware container of ours (named `aw-*`, or started from `autoware-custom` without a name):
 ```bash
@@ -211,6 +215,14 @@ To watch the packets on the host:
 ```bash
 sudo tcpdump -i lo -n udp port 44444 or udp port 44445 or udp port 44455
 ```
+
+**Trip recording:** both car layouts start the recorder by themselves (`car_mrm`: window `status`, lower pane; `car_standard`: window `record`). Started without catmux, run it in its own tmux window: `python3 scripts/recording/record_trip.py --stack car_mrm`. After the session, on the host:
+```bash
+scripts/bags list
+scripts/bags keep car_mrm_14-03-12
+scripts/bags purge
+```
+`purge` deletes every recording that is not marked `keep` and asks first. Details, topics, data rate and the camera settings: [car-integration.md](car-integration.md#trip-recording).
 
 `mrm.launch.xml` refuses to start in domain 0. UDP to the MicroAutoBox (10.0.10.20), details in [interfaces.md](interfaces.md):
 
