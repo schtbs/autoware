@@ -2,6 +2,7 @@
 # One entry per line:
 #   <topic>                                               recorded as it is, in the stack's domain (101)
 #   regex <pattern>                                       every topic in the stack's domain that matches
+#   sensor <topic>                                        only in domain 0, listened to there, recorded as /recording<topic>
 #   camera <name> <stack|sensor> <image> <camera_info>    JPEG frames: /recording/<name>/image/compressed + camera_info
 #       stack  = the topic is in 101 (bridged)
 #       sensor = the topic is only in the nominal system's domain 0 (see the doc before you change anything here)
@@ -14,6 +15,18 @@
 /fzi/twist_with_covariance_stamped
 /hi5/tf/center_rear_axle_ned
 /steering_angle
+
+# not bridged, only in domain 0 (UNVERIFIED, never seen on the car)
+sensor /ouster/imu
+sensor /ouster/metadata
+
+# ---- lidar processing of our stack (large). UNVERIFIED on the car except where noted
+/sensing/lidar/ouster_converted                      # name from lidar.launch.xml
+/sensing/lidar/concatenated/pointcloud
+/sensing/vehicle_velocity_converter/twist_with_covariance   # name from sensing.launch.xml
+/perception/obstacle_segmentation/pointcloud
+/perception/object_recognition/detection/pointcloud_map_filtered/pointcloud
+/perception/object_recognition/detection/clustering/clusters
 
 # ---- cameras (camera_f is bridged; the others are UNVERIFIED, from ioniq5_sensor_kit_launch/launch/camera.launch.xml)
 camera camera_f  stack  /sensor/camera_f/undistorted/image  /sensor/camera_f/undistorted/camera_info
