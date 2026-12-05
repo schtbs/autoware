@@ -3,9 +3,8 @@
 
 Run in the Autoware container (needs the lanelet2 Python bindings), from the repo root:
   python3 scripts/fix_lanelet_map.py <map_dir>            check, fix, write <map_dir>/lanelet2_map.osm
-                                                           (the original is kept as lanelet2_map.osm.orig)
   python3 scripts/fix_lanelet_map.py <map_dir> --check    only report
-The fix always starts from lanelet2_map.osm.orig if it exists, so running it twice gives the same map.
+The map is in git (maps/campus_ost): review the change with git diff, undo it with git restore.
 
 Fixes (see docs/car-integration.md, "Lanelet map"):
 1. Narrow two-way roads modelled as two opposite lanelets over the same full-width strip (no middle line):
@@ -21,7 +20,6 @@ Fixes (see docs/car-integration.md, "Lanelet map"):
 import argparse
 import math
 import os
-import shutil
 import sys
 import xml.etree.ElementTree as ET
 
@@ -195,7 +193,7 @@ class Osm:
 
 # ---------------------------------------------------------------- lanelet2 view of the map
 def load(path, origin):
-    if not path.endswith(".osm"):  # lanelet2 only reads *.osm (the backup is *.osm.orig)
+    if not path.endswith(".osm"):  # lanelet2 only reads *.osm
         tmp = os.path.join(os.path.dirname(path), ".fix_lanelet_map_tmp.osm")
         shutil.copy2(path, tmp)
         try:
@@ -480,8 +478,6 @@ def main():
     ap.add_argument("--check", action="store_true", help="only report, write nothing")
     a = ap.parse_args()
     path = os.path.join(a.map_dir, "lanelet2_map.osm")
-    orig = path + ".orig"
-    src = orig if os.path.exists(orig) else path
     origin = None
     with open(os.path.join(a.map_dir, "map_projector_info.yaml")) as f:
         vals = {}
@@ -492,13 +488,13 @@ def main():
                 vals[k.strip()] = v.strip().strip('"')
         origin = (float(vals["latitude"]), float(vals["longitude"]))
 
-    m, g, errors = load(src, origin)
-    before = report(m, g, errors, f"before ({src})")
+    m, g, errors = load(path, origin)
+    before = report(m, g, errors, f"before ({path})")
     if a.check:
         return 0
 
     tmp = os.path.join(a.map_dir, "lanelet2_map.fixed.osm")
-    cur, mc, gc = src, m, g
+    cur, mc, gc = path, m, g
     for phase in ("one_way", "strips", "merge", "loops"):
         osm = Osm(cur)
         for line in fix(osm, mc, gc, Frame(*origin), phase):
@@ -521,10 +517,8 @@ def main():
     if errors2 or lost or after["parallel"] or after["degenerate"]:
         print("NOT written: the fixed map still has problems (see above). Kept as " + tmp)
         return 1
-    if not os.path.exists(orig):
-        shutil.copy2(path, orig)
     os.replace(tmp, path)
-    print(f"written {path} (original: {orig})")
+    print(f"written {path}")
     return 0
 
 
