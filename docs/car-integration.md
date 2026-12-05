@@ -33,7 +33,7 @@ The MRM launch files include `mrm_launch/mrm_core.launch.xml` (route generator +
 
 The car arguments (the same for both stacks, written out in every command of [setup.md](setup.md)):
 ```
-map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
+map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
 ```
 - `pose_source:=anavs twist_source:=anavs`: pose and twist both come from the ANavS (the twist is published on `/fzi/twist_with_covariance_stamped`). `ioniq5_sensor_kit_launch` relays them straight into the EKF, so no Autoware estimator (NDT, gyro_odometer) runs. Any value that is not an Autoware estimator has this effect, the earlier command line called them `AnaVs` / `FZI`.
 - `pose_initializer_stop_check:=false`: see "Localization".
@@ -41,10 +41,10 @@ map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=io
 
 In the container `aw-car` (domain 101, [setup.md](setup.md) section 6), one of:
 ```bash
-ros2 launch autoware_launch autoware.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
+ros2 launch autoware_launch autoware.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
 ```
 ```bash
-ros2 launch autoware_launch mrm.launch.xml map_path:=/home/aw/autoware_data/maps/autoware_maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
+ros2 launch autoware_launch mrm.launch.xml map_path:=/home/aw/autoware/maps/campus_ost vehicle_model:=ioniq5_vehicle sensor_model:=ioniq5_sensor_kit vehicle_id:=ioniq5 pose_source:=anavs twist_source:=anavs lateral_controller_mode:=pure_pursuit pose_initializer_stop_check:=false perception_mode:=camera_lidar_fusion
 ```
 Both send their trajectory to the MicroAutoBox (`10.0.10.20:44444`), the standard stack `/planning/trajectory`, the MRM stack `/mrm/trajectory`. Add `autobox_ip:=127.0.0.1` for a **dry run** (packets go to localhost). Packets only go out once there is a route and a trajectory.
 `mrm.launch.xml` refuses to start when `ROS_DOMAIN_ID` equals `nominal_domain` (default 0).
@@ -131,11 +131,11 @@ Found and fixed with this map:
 
 ## Lanelet map `campus_ost` (fixed 2026-11-28)
 
-The Vector Map Builder export clashed with Autoware. `scripts/fix_lanelet_map.py` fixes it and checks the result with lanelet2's routing graph (run in the container, from the repo root; the original stays as `lanelet2_map.osm.orig`, a rerun starts from it and gives the same map):
+The Vector Map Builder export clashed with Autoware. `scripts/fix_lanelet_map.py` fixes it and checks the result with lanelet2's routing graph (run in the container, from the repo root; it rewrites the map in place, review with `git diff`):
 ```bash
-python3 scripts/fix_lanelet_map.py /home/aw/autoware_data/maps/autoware_maps/campus_ost
+python3 scripts/fix_lanelet_map.py maps/campus_ost
 ```
-`--check` only reports. The map is not in git: copy the fixed `lanelet2_map.osm` (and the `.orig`) to the toaster (`/mnt/data/autoware/autoware_data/maps/autoware_maps/campus_ost/`). Lanelet ids are unchanged, two new lanelets come from the split turning loops.
+`--check` only reports. The map is in git (`maps/campus_ost`, since 2026-12-05, including the corner smoothing driven on 2026-12-04); every PC gets it with `git pull`. Lanelet ids are unchanged, two new lanelets come from the split turning loops.
 
 What was wrong and what the script does:
 - **Narrow two-way roads without a middle line** (north road -1903670/-1903672, east branch -1903577/-1903702, south -1903662/-1903709, -1903629/-1903705, west curve -1903632/-1903633, three short pieces): two opposite lanelets over the whole 3.5-4.8 m road. Autoware saw them as conflicting lanes. Now split at the middle with a shared `virtual` line (like the map's other middle lines); lanelets before and after now start at the middle. Each half is 1.84-2.4 m, the car's footprint is 1.93 m. Avoidance may use the oncoming half: `use_lane_type: opposite_direction_lane` (already set in the fork) only finds the opposite lane through a shared line.

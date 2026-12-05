@@ -9,6 +9,7 @@ We use the full Autoware stack (GNSS localization, perception, planning) and our
 
 ## Repo layout
 - `/` (this repo): Docker (`docker/`), `repositories/*.repos`, `config/`, `docs/`, this file.
+- `maps/campus_ost/`: the KIT campus lanelet map (in git; change it on a branch with a PR).
 - `src/` holds the cloned Autoware repos. They are upstream code, not ours.
 - `src/custom/autoware_custom`: **our MRM code** (separate git repo, schtbs/autoware_custom).
 - `src/launcher/autoware_launch`: our fork with the Ioniq 5 vehicle/sensor packages and the MABX bridge (separate git repo, schtbs/autoware_launch).

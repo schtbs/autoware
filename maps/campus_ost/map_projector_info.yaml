@@ -1,0 +1,7 @@
+projector_type: "LocalCartesian"
+vertical_datum: "WGS84"
+map_origin:
+  latitude: 49.022732549318
+  longitude: 8.432433939454015
+  altitude: 0.0
+  #yaw: -2.689622
