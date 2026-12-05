@@ -58,9 +58,9 @@ hf download AutowareFoundation/lidar_centerpoint --revision v4.1 --local-dir "$(
 
 ## 4. Map
 
-The KIT campus map is private and not part of this (public) repo. Clone it into `maps/` in the repo root; update with `git -C maps pull`, change it there on a branch with a PR:
+The KIT campus map is private and not part of this (public) repo. Import it into `maps/` from the repo root (needs an SSH key with access); update with `git -C maps pull`, change it there on a branch with a PR:
 ```bash
-git clone git@github.com:schtbs/autoware_maps.git maps
+vcs import . < repositories/maps.repos
 ```
 In the container it is `map_path:=/home/aw/autoware/maps/campus_ost`.
 

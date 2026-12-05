@@ -1,0 +1,6 @@
+# Private map data, imported into the repo root (not src/):  vcs import . < repositories/maps.repos
+repositories:
+  maps:
+    type: git
+    url: git@github.com:schtbs/autoware_maps.git
+    version: main
