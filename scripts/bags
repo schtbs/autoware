@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""
+Sort the trip recordings after a session (on the host, no ROS needed).
+
+  scripts/bags list                 all recordings: size, duration, keep mark
+  scripts/bags keep <name>...       mark to keep (name as shown by list, or a unique part of it)
+  scripts/bags unkeep <name>...     remove the mark
+  scripts/bags purge                delete every recording that is not marked, after a confirmation
+
+Folder: $AUTOWARE_BAGS, else <parent of the repo>/bags (toaster: /mnt/data/autoware/bags), or --root DIR.
+Only folders written by the recorder (<date>/<stack>_<time> with a trip.json) are ever deleted;
+a recording in progress is skipped.
+"""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+KEEP = 'KEEP'
+
+
+def recordings(root):
+    """Real directories <root>/<YYYY-MM-DD>/<name> with the recorder's trip.json; symlinks are ignored."""
+    found = []
+    for day in sorted(root.iterdir()):
+        if day.is_symlink() or not day.is_dir() or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day.name):
+            continue
+        for trip in sorted(day.iterdir()):
+            if trip.is_symlink() or not trip.is_dir():
+                continue
+            try:
+                if json.loads((trip / 'trip.json').read_text()).get('recorder') != 'record_trip':
+                    continue
+            except (OSError, ValueError, AttributeError):
+                continue
+            found.append(trip)
+    return found
+
+
+def lock(trip):
+    """Return the held lock file, or None while the recorder holds it (or it cannot be checked)."""
+    try:
+        f = open(trip / '.lock', 'a')
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        return None
+
+
+def size(trip):
+    total = 0
+    for folder, _, files in os.walk(trip):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def describe(root, trip):
+    held = lock(trip)
+    state = []
+    if (trip / KEEP).exists():
+        state.append('keep')
+    if held is None:
+        state.append('RECORDING')
+    elif not (trip / 'bag' / 'metadata.yaml').exists():
+        state.append('incomplete (ros2 bag reindex)')
+    if held:
+        held.close()
+    duration = ''
+    try:
+        text = (trip / 'bag' / 'metadata.yaml').read_text()
+        ns = re.search(r'duration:\s*\n\s*nanoseconds:\s*(\d+)', text)
+        duration = f'{int(ns.group(1)) / 60e9:.1f} min' if ns else ''
+    except OSError:
+        pass
+    return f'{str(trip.relative_to(root)):40} {size(trip) / 1e9:8.2f} GB {duration:>10}  {", ".join(state)}'
+
+
+def pick(root, trips, name):
+    exact = [t for t in trips if str(t.relative_to(root)) == name.rstrip('/')]
+    matches = exact or [t for t in trips if name in str(t.relative_to(root))]
+    if len(matches) != 1:
+        sys.exit(f'"{name}" matches {len(matches)} recordings, give one name from "scripts/bags list"')
+    return matches[0]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    default = os.environ.get('AUTOWARE_BAGS') or Path(__file__).resolve().parents[2] / 'bags'
+    p.add_argument('--root', type=Path, default=Path(default))
+    p.add_argument('command', choices=['list', 'keep', 'unkeep', 'purge'])
+    p.add_argument('names', nargs='*')
+    args = p.parse_args()
+    if not args.root.is_dir():
+        sys.exit(f'{args.root}: no such folder (set AUTOWARE_BAGS or --root)')
+    if args.command in ('list', 'purge') and args.names:
+        p.error(f'{args.command} takes no names')
+    if args.command in ('keep', 'unkeep') and not args.names:
+        p.error(f'{args.command} needs at least one name')
+    root = args.root.resolve()
+    trips = recordings(root)
+
+    if args.command == 'list':
+        print(f'{root}  ({shutil.disk_usage(root).free / 1e9:.0f} GB free)')
+        for trip in trips:
+            print('  ' + describe(root, trip))
+        if not trips:
+            print('  no recordings')
+    elif args.command in ('keep', 'unkeep'):
+        # resolve all names before changing anything
+        for trip in [pick(root, trips, n) for n in args.names]:
+            if args.command == 'keep':
+                (trip / KEEP).touch()
+            else:
+                (trip / KEEP).unlink(missing_ok=True)
+            print(f'{args.command}: {trip.relative_to(root)}')
+    else:
+        doomed = [t for t in trips if not (t / KEEP).exists()]
+        locks = {t: lock(t) for t in doomed}  # held until deleted
+        for trip in [t for t in doomed if not locks[t]]:
+            print(f'skipped, recording in progress: {trip.relative_to(root)}')
+        doomed = [t for t in doomed if locks[t]]
+        kept = [t for t in trips if (t / KEEP).exists()]
+        print(f'Folder: {root}')
+        print(f'Kept ({len(kept)}):')
+        for trip in kept:
+            print('  ' + str(trip.relative_to(root)))
+        if not doomed:
+            print('Nothing to delete.')
+            return
+        print(f'DELETE ({len(doomed)}, {sum(map(size, doomed)) / 1e9:.2f} GB):')
+        for trip in doomed:
+            print('  ' + str(trip.relative_to(root)))
+        try:
+            answer = input('Type "delete" to delete these for good: ')
+        except (EOFError, KeyboardInterrupt):
+            answer = ''
+        if answer.strip() != 'delete':
+            sys.exit('\nnothing deleted')
+        for trip in doomed:
+            # checked again: marked or swapped for a link while the question was open
+            if (trip / KEEP).exists() or trip.is_symlink() or trip.parent.is_symlink() \
+                    or trip.resolve().parent.parent != root:
+                print(f'skipped: {trip.relative_to(root)}')
+                continue
+            shutil.rmtree(trip)  # does not follow symlinks inside the folder
+            print(f'deleted {trip.relative_to(root)}')
+        for day in {t.parent for t in doomed}:
+            if not any(day.iterdir()):
+                day.rmdir()
+
+
+if __name__ == '__main__':
+    main()

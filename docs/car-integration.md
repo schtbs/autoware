@@ -89,6 +89,62 @@ QoS follows the publisher in domain 0. `/tf` and `/tf_static` are not bridged, t
 
 Checked on the toaster (2026-11-26, car parked): all bridged inputs arrive in 101 at their domain-0 rates (LiDAR 10 Hz, GNSS/IMU/twist/TF/steering 100 Hz; camera_f had no publisher in domain 0 at that time), localization initializes from GNSS, EKF 50 Hz, perception objects 10 Hz, domain 0 shows none of the MRM stack's topics, domain_bridge uses about 25 % of one core. Planning and `/mrm/trajectory` need the car on a lane with good GNSS (it was in the garage, 12 m off the map's lanelets).
 
+## Trip recording
+
+Every drive is logged. The catmux layouts `car_mrm` and `car_standard` (so also `scripts/aw car-mrm|car`) start `scripts/recording/record_trip.py`; after the session you mark the drives to keep with `scripts/bags` and purge the rest ([setup.md](setup.md) section 8).
+
+**Not tested on the car yet** (2026-12-05: tested in a container with played-back and synthetic data). See "Check once on the toaster" below.
+
+- Output: `<parent>/bags/<date>/<stack>_<time>/` (toaster `/mnt/data/autoware/bags/`, mounted as `/home/aw/autoware_bags`). A new folder per recorder start; `bag/` holds mcap files with zstd chunk compression, split every 120 s. `record.log` has the output of the recorder, `status.txt` the last status line.
+- Topics: [config/recording/car_topics.txt](../config/recording/car_topics.txt), the only place to add or remove one. After 60 s the recorder prints the listed topics that nobody publishes, at the end those without a message.
+- Disk guard: it does not start below 50 GB free (`--min-free-start-gb`) and stops below 20 GB (`--min-free-gb`). The pane shows size, GB/min and the minutes left every 10 s; on a stop it shows a red `NOT RECORDING` line and a tmux message. It is not restarted automatically.
+- It refuses to write if `/home/aw/autoware_bags` is not mounted (a container started before this change: `scripts/aw stop car`, then start again).
+- A bag cut off by a power loss or a plain `docker stop` is listed as `incomplete`: `ros2 bag reindex <folder>/bag` in a container.
+- The recorder and the relay run with nice 5.
+
+### Cameras and domain 0
+
+Images are stored as JPEG under `/recording/<camera>/image/compressed` with `/recording/<camera>/camera_info`, at most 10 per second and camera (`--camera-rate`), quality 90, header and stamp unchanged. `scripts/recording/camera_relay.py` does this:
+
+| Cameras | Read from | Extra load |
+|---|---|---|
+| `camera_f` | domain 101, the copy `domain_bridge` already makes | none in domain 0; local copy + JPEG encoding |
+| the other six | domain 0 | one more subscriber per topic in domain 0 |
+
+In domain 0 the relay only listens: its node has no publisher, no service, no parameter services and no rosout (only the DDS discovery data any subscriber sends), and subscribes BEST_EFFORT with depth 1, so a slow relay never makes a driver wait or resend. Nothing is added to `domain_bridge`, and no `image_transport republish` runs there (it would publish into domain 0).
+
+A subscriber still costs the publisher a copy of every frame, **at the full camera rate** (the 10 Hz limit applies after reception). With `config/cyclonedds.xml` data goes unicast to each reader, so if a camera publishes from another PC, each raw 1920x1024 stream is about 120 MB/s at 20 Hz on the network, six of them more than a 1 Gbit/s link carries. Therefore the default is `rec_sensor_cameras: compressed`: domain-0 cameras are recorded only if they publish `<image>/compressed`; raw-only ones are reported as `NOT RECORDED` every 30 s.
+
+| `rec_sensor_cameras` | Domain-0 cameras |
+|---|---|
+| `compressed` (default) | only existing compressed topics |
+| `all` | raw images as well: after the check below |
+| `off` | none, no participant in domain 0 |
+
+Change it in the layout or per start: `catmux_create_session -L default config/catmux/car_mrm.yaml --overwrite rec_sensor_cameras=all`. Raw lidar (`/ouster/points`) is recorded from the bridged copy in 101.
+
+### Check once on the toaster
+
+1. Topic names: **unverified** are the six cameras without bridge (names taken from `camera.launch.xml`, `camera_f` had no publisher on 2026-11-26 either), whether any `/compressed` topic exists, and the entries marked UNVERIFIED in `car_topics.txt`. In a container with the car parked:
+   ```bash
+   ROS_DOMAIN_ID=0 ros2 topic list | grep -E 'camera|ouster'
+   ROS_DOMAIN_ID=0 ros2 topic info -v /sensor/camera_fl/undistorted/image
+   ```
+2. Before `all`: where do the camera drivers run (this PC or another one), and how large is a stream (`ROS_DOMAIN_ID=0 ros2 topic bw <image>`)? Then, **parked**, start with `all` and compare `ros2 topic hz` of the cameras and `/ouster/points` in domain 0, the network load and `top` with and without the recorder. Keep `all` only if nothing changes for the nominal system.
+3. Standby stack with recorder: `/ouster/points` at 10 Hz in the bag (`ros2 bag info`), `ros2 topic hz /perception/object_recognition/objects` as without recorder, GB/min in the recorder pane, free space on `/mnt/data`.
+
+### Data rate (estimate)
+
+| Part | GB/min | Basis |
+|---|---|---|
+| stack outputs | 0.1 | drive of 2026-12-04 (1.4 MB/s without the image) |
+| per camera, 1920x1024 JPEG q90 at 10 Hz | 0.27 (445 kB per frame) | frames of that drive |
+| raw lidar, 10 Hz | 1.0 to 4 | **assumed** 64 to 128 x 1024 points of 48 byte, zstd ratio not measured |
+| total, `camera_f` only | about 1.4 to 4.4 | |
+| total, seven cameras | about 3 to 6 | |
+
+So one hour is 80 to 260 GB with `camera_f` only and 180 to 360 GB with seven cameras. Check the free space on the data disk before a session and purge after it.
+
 ## Localization (as in the earlier car integration)
 
 No NDT (no usable pointcloud map) and no gyro_odometer: `ioniq5_sensor_kit_launch` relays the ANavS pose and the ANavS twist (topic `/fzi/twist_with_covariance_stamped`) into the fusion filter, and the pose initializer starts from GNSS.

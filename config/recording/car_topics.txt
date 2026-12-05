@@ -1,0 +1,87 @@
+# What the trip recorder logs on the car (scripts/recording/record_trip.py, docs/car-integration.md "Trip recording").
+# One entry per line:
+#   <topic>                                               recorded as it is, in the stack's domain (101)
+#   regex <pattern>                                       every topic in the stack's domain that matches
+#   camera <name> <stack|sensor> <image> <camera_info>    JPEG frames: /recording/<name>/image/compressed + camera_info
+#       stack  = the topic is in 101 (bridged)
+#       sensor = the topic is only in the nominal system's domain 0 (see the doc before you change anything here)
+# Names marked UNVERIFIED come from the launch files and were never seen on the car.
+
+# ---- raw sensors, bridged into 101 by domain_bridge.yaml
+/ouster/points
+/geo
+/hi5/anavs/imu
+/fzi/twist_with_covariance_stamped
+/hi5/tf/center_rear_axle_ned
+/steering_angle
+
+# ---- cameras (camera_f is bridged; the others are UNVERIFIED, from ioniq5_sensor_kit_launch/launch/camera.launch.xml)
+camera camera_f  stack  /sensor/camera_f/undistorted/image  /sensor/camera_f/undistorted/camera_info
+camera camera_fl sensor /sensor/camera_fl/undistorted/image /sensor/camera_fl/undistorted/camera_info
+camera camera_fr sensor /sensor/camera_fr/undistorted/image /sensor/camera_fr/undistorted/camera_info
+camera camera_b  sensor /sensor/camera_b/undistorted/image  /sensor/camera_b/undistorted/camera_info
+camera camera_bl sensor /sensor/camera_bl/undistorted/image /sensor/camera_bl/undistorted/camera_info
+camera camera_br sensor /sensor/camera_br/undistorted/image /sensor/camera_br/undistorted/camera_info
+camera camera_fz sensor /sensor/camera_fz/undistorted/image /sensor/camera_fz/undistorted/camera_info
+
+# ---- TF, localization, vehicle status (stack's domain)
+/tf
+/tf_static
+/sensing/camera/camera6/camera_info
+/sensing/imu/imu_data
+/sensing/gnss/pose_with_covariance
+/sensing/gnss/fixed
+/sensing/gnss/autoware_orientation
+/localization/kinematic_state
+/localization/pose_twist_fusion_filter/kinematic_state
+/localization/twist_estimator/twist_with_covariance
+/localization/acceleration
+/localization/initialization_state
+/vehicle/status/velocity_status
+/vehicle/status/steering_status
+/vehicle/status/gear_status
+/vehicle/status/control_mode
+/vehicle/status/turn_indicators_status
+/vehicle/status/hazard_lights_status
+
+# ---- perception
+/perception/object_recognition/detection/rois6
+/perception/object_recognition/detection/centerpoint/objects
+/perception/object_recognition/detection/centerpoint/roi_fusion/objects
+/perception/object_recognition/detection/clustering/camera_lidar_fusion/objects
+/perception/object_recognition/detection/clustering/low_height/pointcloud
+# UNVERIFIED (not in the drive of 2026-12-04, wanted for the tracker replay)
+/perception/object_recognition/detection/objects
+/perception/object_recognition/tracking/objects
+/perception/object_recognition/objects
+
+# ---- planning, routing, system
+/planning/trajectory
+/planning/scenario_planning/lane_driving/trajectory
+/planning/scenario_planning/lane_driving/behavior_planning/path
+/planning/scenario_planning/max_velocity_candidates
+regex ^/planning/planning_factors/.*
+/planning/mission_planning/route
+/planning/mission_planning/state
+/planning/mission_planning/goal
+/planning/mission_planning/checkpoint
+/planning/mission_planning/echo_back_goal_pose
+/planning/mission_planning/mission_planner/debug/goal_footprint
+/planning/mission_planning/route_selector/mrm/route
+/planning/mission_planning/route_selector/mrm/state
+/planning/route_state
+/api/routing/route
+/api/routing/state
+/api/operation_mode/state
+/api/fail_safe/mrm_state
+/api/planning/velocity_factors
+/api/planning/steering_factors
+/system/operation_mode/state
+/system/operation_mode/availability
+/autoware/state
+/diagnostics
+/rosout
+
+# ---- MRM stack and MicroAutoBox bridge
+regex ^/mrm/.*
+/HI5/autoware_controller_trajectory
