@@ -5,6 +5,9 @@
 parameters:
   autobox_ip: 10.0.10.20   # 127.0.0.1 = dry run, nothing reaches the MicroAutoBox
   bag_prefix: car_mrm
+  # trip recorder (docs/car-integration.md "Trip recording"). Cameras that exist only in domain 0:
+  # compressed = only if they publish a compressed topic, all = also raw images (check the load first), off
+  rec_sensor_cameras: compressed
 common:
   default_window: stack
 windows:
@@ -19,9 +22,14 @@ windows:
         history -s 'ros2 topic pub --times 3 /mrm/trigger std_msgs/msg/Bool "{data: true}"'
       - >-
         echo 'MRM trigger: press Up, then Enter (or RViz "Set Emergency"). Takes effect once the MRM has a route and a trajectory near the car (trigger gate). Disarm: publish data: false (second history entry) or RViz "Clear Emergency".'
+  # top: /mrm/status, bottom: the trip recorder (starts by itself, Ctrl-C in its pane stops it)
   - name: status
-    commands:
-      - until ros2 topic echo /mrm/status --field message; do sleep 2; done
+    layout: even-vertical
+    splits:
+      - commands:
+          - until ros2 topic echo /mrm/status --field message; do sleep 2; done
+      - commands:
+          - python3 scripts/recording/record_trip.py --stack car_mrm --sensor-cameras ${rec_sensor_cameras}
   - name: bag
     commands:
       - history -s 'ros2 bag record -o log/bags/${bag_prefix}_$(date +%Y-%m-%d_%H%M%S) /mrm/trajectory /mrm/status /mrm/trigger /planning/trajectory /localization/kinematic_state /perception/object_recognition/objects /HI5/autoware_controller_trajectory'

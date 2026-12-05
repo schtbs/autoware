@@ -12,6 +12,7 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${IMAGE:-autoware-custom:latest}
 DATA=${AUTOWARE_DATA:-$(dirname "$ROOT")/autoware_data}
+BAGS=${AUTOWARE_BAGS:-$(dirname "$ROOT")/bags}   # trip recordings (car), scripts/bags
 DRY=0; YES=0; ARGS=()
 for a in "$@"; do case "$a" in --dry-run) DRY=1;; --yes) YES=1;; *) ARGS+=("$a");; esac; done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
@@ -27,7 +28,12 @@ case "$cmd" in
     exit 0;;
   stop)
     case "${2:-}" in sim) names=aw-sim;; car) names=aw-car;; "") names="aw-sim aw-car";; *) usage;; esac
-    for c in $names; do running $c && run docker stop $c; done; exit 0;;
+    for c in $names; do
+      running $c || continue
+      # close a running trip recording first, "docker stop" would kill it without finishing the bag
+      [ $c = aw-car ] && run docker exec -u aw $c python3 /home/aw/autoware/scripts/recording/record_trip.py --stop
+      run docker stop $c
+    done; exit 0;;
   shell)
     c=aw-sim; [ "${2:-}" = car ] && c=aw-car
     [ -z "${2:-}" ] && running aw-car && c=aw-car
@@ -58,10 +64,16 @@ if ! running $name; then
   # X access for RViz in the container (Wayland/Xwayland and Xorg with access control), best effort
   if [ "$DRY" = 1 ]; then echo "+ xhost +SI:localuser:$(id -un)"
   else DISPLAY=${DISPLAY:-:0} xhost +SI:localuser:$(id -un) >/dev/null 2>&1 || true; fi
+  MOUNTS=()
+  if [ "$name" = aw-car ]; then
+    run mkdir -p "$BAGS" || { echo "cannot create $BAGS (trip recordings), set AUTOWARE_BAGS"; exit 1; }
+    MOUNTS=(-v "$BAGS":/home/aw/autoware_bags -v /etc/localtime:/etc/localtime:ro)
+  fi
   run docker run -d --rm --name $name --net host --privileged --gpus all --runtime=nvidia \
     -e ROS_DOMAIN_ID=$domain -e DISPLAY=${DISPLAY:-:0} -e NVIDIA_DRIVER_CAPABILITIES=all -e NVIDIA_VISIBLE_DEVICES=all \
     -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -e QT_X11_NO_MITSHM=1 -e ROS_LOG_DIR=/home/aw/autoware/log/ros \
     -v /tmp/.X11-unix:/tmp/.X11-unix:rw -v "$DATA":/home/aw/autoware_data -v "$ROOT":/home/aw/autoware \
+    "${MOUNTS[@]+"${MOUNTS[@]}"}" \
     -w /home/aw/autoware "$IMAGE" sleep infinity
   [ "$DRY" = 1 ] || sleep 2
 fi
