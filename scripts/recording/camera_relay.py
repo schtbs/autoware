@@ -2,6 +2,8 @@
 """
 Subscribe to camera images and republish them as rate-limited JPEG in the stack's domain.
 
+Other topics that exist only in the sensor domain (--sensor-topic) are passed through unchanged as /recording<topic>.
+
 Part of the trip recorder (record_trip.py). Cameras of the sensor domain (the nominal system, 0) are only
 subscribed there: no publisher, service, parameter service or rosout is created in that domain, and the
 subscriptions are BEST_EFFORT, so a slow relay never makes the camera driver wait or resend.
@@ -22,6 +24,7 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 from rclpy.signals import SignalHandlerOptions
+from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
 SUB_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
@@ -80,7 +83,8 @@ class Relay:
                           start_parameter_services=False)
         self.nodes = {'stack': self.stack}
         self.contexts = [self.stack_ctx]
-        if any(c.domain == 'sensor' for c in self.cameras):
+        self.passthrough = [] if args.sensor_cameras == 'off' else list(args.sensor_topic)
+        if self.passthrough or any(c.domain == 'sensor' for c in self.cameras):
             ctx = Context()
             rclpy.init(context=ctx, domain_id=args.sensor_domain,
                        signal_handler_options=SignalHandlerOptions.NO)
@@ -100,6 +104,28 @@ class Relay:
             cams = [c for c in self.cameras if c.domain == domain]
             node.create_timer(1.0, lambda n=node, cs=cams: self.discover(n, cs))
         self.stack.create_timer(30.0, self.report)
+        if self.passthrough:
+            self.nodes['sensor'].create_timer(1.0, self.discover_topics)
+
+    def discover_topics(self):
+        node = self.nodes['sensor']
+        for topic in list(self.passthrough):
+            publishers = node.get_publishers_info_by_topic(topic)
+            if not publishers:
+                continue
+            kind = get_message(publishers[0].topic_type)
+            # latched topics (/ouster/metadata) need a reliable, transient local reader to get the stored message
+            latched = publishers[0].qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL
+            durability = DurabilityPolicy.TRANSIENT_LOCAL if latched else DurabilityPolicy.VOLATILE
+            sub_qos = QoSProfile(
+                history=HistoryPolicy.KEEP_LAST, depth=1 if latched else 50, durability=durability,
+                reliability=ReliabilityPolicy.RELIABLE if latched else ReliabilityPolicy.BEST_EFFORT)
+            pub = self.stack.create_publisher(kind, '/recording' + topic, QoSProfile(
+                history=HistoryPolicy.KEEP_LAST, depth=1 if latched else 50, durability=durability,
+                reliability=ReliabilityPolicy.RELIABLE))
+            node.create_subscription(kind, topic, pub.publish, sub_qos, raw=True)
+            self.passthrough.remove(topic)
+            print(f'[cameras] subscribed {topic} (sensor domain)\n', end='', flush=True)
 
     def discover(self, node, cams):
         for cam in cams:
@@ -156,6 +182,8 @@ class Relay:
                     time.sleep(1.0)
 
     def report(self):
+        if self.passthrough:
+            print(f'[cameras] NOT RECORDED (not published): {" ".join(self.passthrough)}\n', end='', flush=True)
         missing = [c.name for c in self.cameras if c.sub is None]
         if missing:
             hint = '' if self.args.sensor_cameras == 'all' else \
@@ -192,6 +220,7 @@ def main():
     p.add_argument('--camera', nargs=4, action='append', default=[],
                    metavar=('NAME', 'DOMAIN', 'IMAGE', 'CAMERA_INFO'), help='DOMAIN: stack or sensor')
     p.add_argument('--sensor-domain', type=int, default=0)
+    p.add_argument('--sensor-topic', action='append', default=[], help='pass through from the sensor domain')
     p.add_argument('--sensor-cameras', choices=['compressed', 'all', 'off'], default='compressed')
     p.add_argument('--rate', type=float, default=10.0, help='max frames per second and camera')
     p.add_argument('--quality', type=int, default=90, help='JPEG quality for raw images')

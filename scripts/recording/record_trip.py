@@ -24,30 +24,35 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 GB = 1e9
 # large sensor topics: never ask the publisher (domain_bridge) for resends
-QOS_OVERRIDES = """\
-/ouster/points:
-  history: keep_last
-  depth: 10
-  reliability: best_effort
-  durability: volatile
-"""
+BEST_EFFORT_TOPICS = (
+    '/ouster/points',
+    '/sensing/lidar/ouster_converted',
+    '/sensing/lidar/concatenated/pointcloud',
+    '/perception/obstacle_segmentation/pointcloud',
+    '/perception/object_recognition/detection/pointcloud_map_filtered/pointcloud',
+)
+QOS_OVERRIDES = ''.join(
+    f'{t}:\n  history: keep_last\n  depth: 10\n  reliability: best_effort\n  durability: volatile\n'
+    for t in BEST_EFFORT_TOPICS)
 
 
 def parse_topics(path):
-    topics, regexes, cameras = [], [], []
+    topics, regexes, cameras, sensor = [], [], [], []
     for number, line in enumerate(Path(path).read_text().splitlines(), 1):
         words = line.split('#')[0].split()
         if not words:
             continue
         if words[0] == 'camera' and len(words) == 5 and words[2] in ('stack', 'sensor'):
             cameras.append(words[1:])
+        elif words[0] == 'sensor' and len(words) == 2 and words[1].startswith('/'):
+            sensor.append(words[1])
         elif words[0] == 'regex' and len(words) == 2:
             regexes.append(words[1])
         elif len(words) == 1 and words[0].startswith('/'):
             topics.append(words[0])
         else:
             sys.exit(f'{path}:{number}: cannot read "{line}"')
-    return topics, regexes, cameras
+    return topics, regexes, cameras, sensor
 
 
 def free_gb(path):
@@ -159,7 +164,9 @@ def main():
               'Start the container with scripts/aw (scripts/aw stop car, then again) or add '
               '-v <data disk>/bags:/home/aw/autoware_bags (docs/setup.md).')
         sys.exit(1)
-    topics, regexes, cameras = parse_topics(args.topics)
+    topics, regexes, cameras, sensor = parse_topics(args.topics)
+    if args.sensor_cameras == 'off':
+        sensor = []  # "off" means nothing at all in the sensor domain
     root.mkdir(parents=True, exist_ok=True)
 
     root_lock = open(root / '.recorder.lock', 'a+')
@@ -194,6 +201,7 @@ def main():
     relayed = [f'/recording/{c[0]}/{s}' for c in cameras
                if not (c[1] == 'sensor' and args.sensor_cameras == 'off')
                for s in ('image/compressed', 'camera_info')]
+    relayed += [f'/recording{t}' for t in sensor]
 
     command = ['ros2', 'bag', 'record', '-o', str(trip / 'bag'), '-s', 'mcap',
                '--storage-preset-profile', 'zstd_fast', '--max-bag-duration', str(args.split_s),
@@ -207,6 +215,8 @@ def main():
                      '--sensor-cameras', args.sensor_cameras, '--rate', str(args.camera_rate)]
     for c in cameras:
         relay_command += ['--camera', *c]
+    for t in sensor:
+        relay_command += ['--sensor-topic', t]
 
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -224,7 +234,7 @@ def main():
     say(f'recording to {trip} ({free:.0f} GB free, stops below {args.min_free_gb:.0f} GB). Ctrl-C stops.',
         status)
     bag = start(command)
-    relay = start(relay_command) if cameras else None
+    relay = start(relay_command) if cameras or sensor else None
     started = time.monotonic()
     last_t, last_size, log_pos = started, 0.0, 0
     reported_missing = relay_dead = False

@@ -119,9 +119,24 @@ A subscriber still costs the publisher a copy of every frame, **at the full came
 |---|---|
 | `compressed` (default) | only existing compressed topics |
 | `all` | raw images as well: after the check below |
-| `off` | none, no participant in domain 0 |
+| `off` | none, and also no `/ouster/imu` / `/ouster/metadata`: no participant in domain 0 |
 
 Change it in the layout or per start: `catmux_create_session -L default config/catmux/car_mrm.yaml --overwrite rec_sensor_cameras=all`. Raw lidar (`/ouster/points`) is recorded from the bridged copy in 101.
+
+### Lidar topics for the perception analysis
+
+`/ouster/imu` and `/ouster/metadata` exist only in domain 0 (UNVERIFIED). The relay listens to them there like to the cameras and records them as `/recording/ouster/imu` and `/recording/ouster/metadata` (not affected by `compressed`; `off` drops them). The latched metadata is read reliably once; the IMU is best effort.
+
+The processed clouds (`/sensing/lidar/...`, segmentation, map filtered, clusters) are topics of our own stack. Recording them adds a reader to the stack's point cloud pipeline (serialization and copies of large messages): include them in the load check below, and remove lines from `car_topics.txt` if the stack gets slower.
+
+### Ouster driver parameters (by hand)
+
+The recorder does **not** dump them: reading parameters is a service call, which publishes a request into domain 0. `/recording/ouster/metadata` (recorded automatically) holds the sensor's own configuration. For the driver's parameters, once per session with the car parked, in the car container (this does publish into domain 0; node name UNVERIFIED, take it from the first command):
+```bash
+ROS_DOMAIN_ID=0 ros2 node list | grep -i ouster
+ROS_DOMAIN_ID=0 ros2 param dump /ouster/os_driver > /home/aw/autoware_bags/ouster_params_$(date +%F).yaml
+```
+The file stays next to the recordings. This repository is public: do not commit dumps, metadata or bags (they can hold serial numbers, addresses, camera images and positions).
 
 ### Check once on the toaster
 
@@ -140,10 +155,14 @@ Change it in the layout or per start: `catmux_create_session -L default config/c
 | stack outputs | 0.1 | drive of 2026-12-04 (1.4 MB/s without the image) |
 | per camera, 1920x1024 JPEG q90 at 10 Hz | 0.27 (445 kB per frame) | frames of that drive |
 | raw lidar, 10 Hz | 1.0 to 4 | **assumed** 64 to 128 x 1024 points of 48 byte, zstd ratio not measured |
-| total, `camera_f` only | about 1.4 to 4.4 | |
-| total, seven cameras | about 3 to 6 | |
+| `/sensing/lidar/ouster_converted` | 0.4 to 2.5 | **assumed**: 32 byte per point, all points |
+| `/sensing/lidar/concatenated/pointcloud` | 0.2 to 1.3 | **assumed**: up to 16 byte per point |
+| segmentation, map filtered, clusters | 0.1 to 1.0 | **assumed**: subsets of the cloud |
+| `/ouster/imu`, `/ouster/metadata` | below 0.01 | small messages |
+| total, `camera_f` only | about 2 to 9 | |
+| total, seven cameras | about 4 to 11 | |
 
-So one hour is 80 to 260 GB with `camera_f` only and 180 to 360 GB with seven cameras. Check the free space on the data disk before a session and purge after it.
+So one hour is 120 to 560 GB with `camera_f` only and 220 to 660 GB with seven cameras. Check the free space on the data disk before a session and purge after it.
 
 ## Localization (as in the earlier car integration)
 
